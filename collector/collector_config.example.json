@@ -1,0 +1,13 @@
+{
+  "collector_id": "fixture-pc-01",
+  "station_id": "ICT-01",
+  "fixture_id": "FIX-001",
+  "endpoint": "http://JETSON_IP:8000",
+  "api_key": "PASTE_AGENT_API_KEY_FROM_JETSON_.env",
+  "parser": "pipe_kv",
+  "log_globs": ["C:/TestLogs/*.log"],
+  "state_db": "C:/ProgramData/ProductionCollector/state.db",
+  "batch_size": 200,
+  "scan_interval_s": 2,
+  "http_timeout_s": 15
+}

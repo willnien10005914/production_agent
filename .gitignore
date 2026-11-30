@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/logs/
+data/collector_state.db*
+data/demo/
+collector/collector_config.json

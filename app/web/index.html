@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Production AI Agent</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#1b1f24; --mut:#5c6670; --line:#dde1e6; --acc:#0b6cff;
+          --hi:#c62828; --med:#b26a00; --low:#2e7d32; --warn:#fff3cd; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171a; --card:#1d2227; --fg:#e8ebee; --mut:#98a2ad;
+          --line:#2f363d; --acc:#5aa2ff; --hi:#ff6b6b; --med:#ffb454; --low:#6fcf7f; --warn:#3b3417; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Noto Sans TC",sans-serif; background:var(--bg); color:var(--fg); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:10px 16px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; flex:1; }
+  input, select, textarea, button { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  button { cursor:pointer; background:var(--acc); color:#fff; border-color:var(--acc); }
+  button:disabled { opacity:.5; cursor:wait; }
+  main { padding:16px; display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); max-width:1500px; margin:auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; overflow:auto; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); margin:0 0 8px; }
+  .wide { grid-column:1/-1; }
+  .banner { padding:8px 12px; border-radius:8px; background:var(--warn); border:1px solid var(--med); margin:12px 16px 0; display:none; }
+  .kpis { display:flex; gap:10px; flex-wrap:wrap; }
+  .kpi { flex:1; min-width:90px; } .kpi b { display:block; font-size:22px; } .kpi span { color:var(--mut); font-size:12px; }
+  table { border-collapse:collapse; width:100%; } td, th { text-align:left; padding:3px 6px; border-bottom:1px solid var(--line); }
+  .bar { height:8px; background:var(--hi); border-radius:3px; min-width:1px; }
+  .sev-high { color:var(--hi); font-weight:600; } .sev-medium { color:var(--med); font-weight:600; } .sev-low { color:var(--low); }
+  .muted { color:var(--mut); } .pill { padding:1px 8px; border-radius:99px; border:1px solid var(--line); font-size:12px; }
+  #chatlog { max-height:520px; overflow:auto; display:flex; flex-direction:column; gap:10px; margin-bottom:8px; }
+  .msg { padding:8px 10px; border-radius:8px; border:1px solid var(--line); white-space:pre-wrap; word-break:break-word; }
+  .msg.user { background:var(--acc); color:#fff; align-self:flex-end; max-width:85%; } .msg.bot { background:var(--bg); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; } .row textarea { flex:1; min-width:200px; }
+  ul { margin:4px 0 4px 18px; padding:0; } code { font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Production AI Agent <span class="pill" id="llmpill">LLM: …</span></h1>
+  <label>API key <input id="apikey" type="password" placeholder="X-API-Key" size="18"></label>
+  <label>Window <select id="hours"><option value="1">1 h</option><option value="8">8 h</option><option value="24" selected>24 h</option><option value="168">7 d</option></select></label>
+  <input id="station" placeholder="station (optional)" size="14">
+  <button id="refresh">Refresh</button>
+</header>
+<div class="banner" id="demobanner"><b>DEMO / SYNTHETIC DATA</b> — this database contains generated sample events (collector <code>demo-generator</code>). Values are NOT real factory results.</div>
+<div class="banner" id="errbanner"></div>
+<main>
+  <section class="card wide"><h2>Production status</h2><div class="kpis" id="kpis"></div><div class="muted" id="winlabel"></div></section>
+  <section class="card"><h2>Top failure test items</h2><div id="t_item"></div></section>
+  <section class="card"><h2>Failures by board position</h2><div id="t_pos"></div></section>
+  <section class="card"><h2>Failures by fixture channel</h2><div id="t_ch"></div></section>
+  <section class="card"><h2>Hourly trend (UTC)</h2><div id="trend"></div></section>
+  <section class="card wide"><h2>Rule alerts <span id="risk" class="pill"></span></h2><div id="alerts"></div></section>
+  <section class="card"><h2>Collectors</h2><div id="collectors"></div></section>
+  <section class="card"><h2>System / LLM</h2><div id="sys"></div></section>
+  <section class="card wide"><h2>Ask the agent</h2>
+    <div id="chatlog"></div>
+    <div class="row">
+      <textarea id="msg" rows="2" placeholder="例如：分析最近 8 小時 multi-up 失敗 / yield for last 24 hours / 治具 FIX-001 診斷 / daily summary"></textarea>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button id="send">Send</button>
+        <select id="tasktype"><option value="">auto-route</option><option>log_analysis</option><option>multiup_analysis</option><option>fixture_diagnosis</option><option>yield_analysis</option><option>risk_assessment</option><option>daily_summary</option></select>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+$("apikey").value = sessionStorage.getItem("apikey") || "";
+function el(tag, props = {}, ...kids) { const e = document.createElement(tag); Object.assign(e, props); kids.flat().forEach(k => e.append(k)); return e; }
+function hdr() { const k = $("apikey").value; sessionStorage.setItem("apikey", k); return { "Content-Type": "application/json", "X-API-Key": k }; }
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: hdr() });
+  if (!r.ok) { let d = ""; try { d = (await r.json()).detail } catch (e) {} throw new Error(r.status + " " + (d || r.statusText)); }
+  return r.json();
+}
+function err(m) { const b = $("errbanner"); b.style.display = m ? "block" : "none"; b.textContent = m || ""; }
+function table(items, cols) {
+  if (!items.length) return el("div", { className: "muted", textContent: "No data" });
+  const t = el("table"); t.append(el("tr", {}, cols.map(c => el("th", { textContent: c[0] }))));
+  items.forEach(i => t.append(el("tr", {}, cols.map(c => { const v = c[1](i); return el("td", {}, v instanceof Node ? v : String(v ?? "")); }))));
+  return t;
+}
+function dist(d) {
+  const max = Math.max(1, ...d.items.map(i => i.fails));
+  return table(d.items, [["Key", i => i.key ?? "—"], ["Fails/Tests", i => `${i.fails}/${i.tests}`], ["Rate", i => i.fail_rate_pct + "%"],
+    ["", i => el("div", { className: "bar", style: `width:${Math.round(100 * i.fails / max)}%` })]]);
+}
+async function load() {
+  err(""); $("refresh").disabled = true;
+  try {
+    const q = new URLSearchParams({ hours: $("hours").value }); if ($("station").value) q.set("station_id", $("station").value);
+    const d = await api("/api/v1/dashboard?" + q);
+    $("demobanner").style.display = d.contains_demo_data ? "block" : "none";
+    const s = d.summary; $("kpis").replaceChildren(...[["Units", s.total_units], ["Pass rec.", s.pass_records], ["Fail rec.", s.fail_records],
+      ["Yield", s.yield_pct == null ? "—" : s.yield_pct + "%"], ["FPY", s.fpy_pct == null ? "—" : s.fpy_pct + "%"]]
+      .map(([k, v]) => el("div", { className: "kpi" }, el("b", { textContent: v }), el("span", { textContent: k }))));
+    $("winlabel").textContent = `${d.window.start} → ${d.window.end}` + (s.truncated ? "  (TRUNCATED at row limit)" : "") + "  · yield/FPY definitions: see README";
+    $("t_item").replaceChildren(dist(d.by_test_item)); $("t_pos").replaceChildren(dist(d.by_board_position)); $("t_ch").replaceChildren(dist(d.by_fixture_channel));
+    const mx = Math.max(1, ...d.trend.map(t => t.fails));
+    $("trend").replaceChildren(table(d.trend.slice(-24), [["Hour", t => t.hour_utc.replace("T", " ")], ["Fails/Tests", t => `${t.fails}/${t.tests}`], ["", t => el("div", { className: "bar", style: `width:${Math.round(100 * t.fails / mx)}%` })]]));
+    $("risk").textContent = `risk ${d.risk.risk_level} (${d.risk.risk_score}) · rules v${d.rules_version}`;
+    $("alerts").replaceChildren(d.alerts.length ? table(d.alerts, [["Severity", a => el("span", { className: "sev-" + a.severity, textContent: a.severity })],
+      ["Rule", a => `${a.rule_id} v${a.rule_version}`], ["Detail", a => a.detail], ["Observed", a => JSON.stringify(a.observed)], ["Threshold", a => JSON.stringify(a.threshold)],
+      ["Evidence", a => a.evidence_ids.slice(0, 3).join(", ") + (a.evidence_ids.length > 3 ? " …" : "")], ["Investigate", a => a.recommendation]]) : el("div", { className: "muted", textContent: "No alerts in this window" }));
+    $("collectors").replaceChildren(table(d.collectors, [["Collector", c => c.collector_id], ["Station", c => c.station_id], ["Status", c => c.status], ["Last upload", c => c.last_upload || "—"], ["Total", c => c.events_accepted_total]]));
+    const y = d.system; $("sys").replaceChildren(el("div", { textContent: `RAM available ${y.ram_available_mb ?? "?"} / ${y.ram_total_mb ?? "?"} MB · swap used ${y.swap_used_mb ?? "?"} MB · load ${y.load_1m?.toFixed?.(2) ?? "?"} · temp ${y.max_temp_c ?? "n/a"} °C` }));
+    const h = await (await fetch("/api/v1/health/llm")).json();
+    $("llmpill").textContent = "LLM: " + (h.reachable ? (h.model_available === false ? "up, model missing" : "up") : "down (deterministic mode)");
+    $("sys").append(el("div", { className: "muted", textContent: `model ${h.model}${h.detail ? " — " + h.detail : ""}` }));
+  } catch (e) { err("Dashboard error: " + e.message); }
+  $("refresh").disabled = false;
+}
+function addMsg(cls, ...kids) { const m = el("div", { className: "msg " + cls }, ...kids); $("chatlog").append(m); m.scrollIntoView({ block: "end" }); return m; }
+function renderReport(r) {
+  const box = el("div");
+  box.append(el("div", { className: "pill", textContent: `${r.task_type} · ${r.generated_by}${r.model_name ? " (" + r.model_name + ")" : ""} · engineer review required` }));
+  box.append(el("p", { textContent: r.summary }));
+  box.append(el("b", { textContent: "Observed facts" })); box.append(el("ul", {}, r.observed_facts.map(f => el("li", { textContent: f }))));
+  if (r.hypotheses.length) { box.append(el("b", { textContent: "Hypotheses (unconfirmed)" }));
+    box.append(el("ul", {}, r.hypotheses.map(h => el("li", { textContent: `${h.statement}  [evidence: ${h.supporting_evidence.join(", ")}]  → check: ${h.investigation_needed.join("; ")}` })))); }
+  box.append(el("b", { textContent: "Limitations" })); box.append(el("ul", {}, r.limitations.map(f => el("li", { textContent: f }))));
+  box.append(el("div", { className: "muted", textContent: `task ${r.task_id} · prompt ${r.prompt_version} · rules v${r.rules_version} · ${r.evidence.length} evidence item(s)` }));
+  return box;
+}
+async function send() {
+  const text = $("msg").value.trim(); if (!text) return;
+  addMsg("user", text); $("msg").value = ""; $("send").disabled = true;
+  const wait = addMsg("bot", "Analyzing… (the local model may take a while on Jetson)");
+  try {
+    let out;
+    if ($("tasktype").value) out = await api("/api/v1/agent/analyze", { method: "POST", body: JSON.stringify({ task_type: $("tasktype").value, request_text: text, hours: Number($("hours").value), station_id: $("station").value || null }) });
+    else out = await api("/api/v1/agent/chat", { method: "POST", body: JSON.stringify({ message: text }) });
+    wait.replaceChildren(...(out.report ? [renderReport(out.report)] : [document.createTextNode(out.answer || out.note)]));
+    if (out.mode === "general" && out.answer) wait.append(el("div", { className: "muted", textContent: out.note }));
+  } catch (e) { wait.textContent = "Error: " + e.message; }
+  $("send").disabled = false;
+}
+$("refresh").onclick = load; $("send").onclick = send;
+$("msg").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(); });
+$("apikey").addEventListener("change", load);
+load(); setInterval(load, 30000);
+</script>
+</body>
+</html>

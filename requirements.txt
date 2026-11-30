@@ -1,0 +1,6 @@
+# Runtime dependencies (kept deliberately small; core data layer is stdlib-only)
+fastapi>=0.110,<1.0
+uvicorn>=0.29,<1.0
+pydantic>=2.6,<3.0
+# PydanticAI talks to any OpenAI-compatible local endpoint (Ollama /v1, llama.cpp server)
+pydantic-ai-slim[openai]>=1.0,<2.0

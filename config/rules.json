@@ -1,0 +1,41 @@
+{
+  "version": "1.0.0",
+  "rules": [
+    {
+      "rule_id": "R-MULTIUP-001",
+      "version": 1,
+      "title": "Same test item fails on multiple positions of one panel",
+      "params": {"min_positions": 2},
+      "severity": "medium",
+      "recommendation": "Inspect the panel and the shared fixture contacts / test-item setup; compare with other panels in the same window.",
+      "hypothesis": "A shared cause (test setup, fixture-wide contact, or panel-level process issue) may affect several positions. Unconfirmed."
+    },
+    {
+      "rule_id": "R-CHANNEL-001",
+      "version": 1,
+      "title": "Same fixture channel repeatedly fails across different serial numbers",
+      "params": {"min_failures": 3, "min_distinct_serials": 3},
+      "severity": "high",
+      "recommendation": "Check probe wear / contact resistance / wiring of the affected fixture channel; review fixture maintenance records.",
+      "hypothesis": "The fixture channel (probe, contact, or wiring) may be degraded. Unconfirmed; requires engineer inspection."
+    },
+    {
+      "rule_id": "R-YIELD-001",
+      "version": 1,
+      "title": "Failure rate exceeds threshold with sufficient sample size",
+      "params": {"threshold_pct": 5.0, "min_sample": 30, "group_by": "test_item"},
+      "severity": "medium",
+      "recommendation": "Review the test item limits, fixture condition and recent changes (program version, maintenance).",
+      "hypothesis": "A process, fixture, or test-limit change may have raised the failure rate of this test item. Unconfirmed."
+    },
+    {
+      "rule_id": "R-FIXTURE-001",
+      "version": 1,
+      "title": "Known fixture issue matches current failure signature",
+      "params": {"history_event_type": "known_issue", "lookback_days": 90},
+      "severity": "high",
+      "recommendation": "Compare with the referenced fixture history record and confirm whether the known issue has been fixed.",
+      "hypothesis": "The current failures resemble a documented known fixture issue. Unconfirmed."
+    }
+  ]
+}

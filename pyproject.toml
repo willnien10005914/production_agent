@@ -1,0 +1,8 @@
+[project]
+name = "production-agent"
+version = "0.1.0"
+description = "Offline Production AI Agent for Jetson Orin Nano (FastAPI + PydanticAI + local LLM + SQLite)"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
