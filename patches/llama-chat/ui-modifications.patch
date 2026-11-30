@@ -1,0 +1,496 @@
+diff --git a/ui/apps/chat/src/lib/components/app/chat/ChatScreen/ChatScreen.svelte b/ui/apps/chat/src/lib/components/app/chat/ChatScreen/ChatScreen.svelte
+index 259e996..7e224d4 100644
+--- a/ui/apps/chat/src/lib/components/app/chat/ChatScreen/ChatScreen.svelte
++++ b/ui/apps/chat/src/lib/components/app/chat/ChatScreen/ChatScreen.svelte
+@@ -32,7 +32,10 @@
+ 	import { useShowContextGauge } from '#lib/hooks/use-context-gauge.svelte.ts';
+ 	import { useKeyboardShortcuts } from '#lib/hooks/use-keyboard-shortcuts.svelte.ts';
+ 	import { createStickToBottom } from '#lib/hooks/use-stick-to-bottom.svelte.ts';
++	import { MessageRole, MessageType } from '#lib/enums/index.ts';
++	import { runProductionSkill } from '#lib/services/production-agent.service.ts';
+ 	import {
++		agentSessionsStore,
+ 		chatStore,
+ 		conversationsStore,
+ 		deviceStore,
+@@ -45,6 +48,7 @@
+ 	import { page } from '$app/state';
+ 	import { tick, untrack } from 'svelte';
+ 	import { fade } from 'svelte/transition';
++	import { Button } from '@ggml-org/llama-ui/ui/button';
+ 
+ 	let { showCenteredEmpty = false } = $props();
+ 
+@@ -148,6 +152,13 @@
+ 			return false;
+ 		}
+ 
++		// Selected production skill → run agent analyze instead of plain llama-server chat.
++		if (uiStore.selectedSkillId) {
++			stick.glideToBottom();
++			await sendProductionSkillMessage(message);
++			return true;
++		}
++
+ 		// Sending re-arms following: the message glides to the top of the screen
+ 		// and the reply streams in under it.
+ 		stick.glideToBottom();
+@@ -157,6 +168,76 @@
+ 		return true;
+ 	}
+ 
++	async function sendProductionSkillMessage(message: string): Promise<void> {
++		const skillId = uiStore.selectedSkillId;
++		const skillTitle = uiStore.selectedSkillTitle || skillId;
++		if (!skillId) return;
++
++		if (!conversationsStore.activeConversation) {
++			await conversationsStore.createConversation(`Agent · ${skillTitle}`);
++		}
++
++		const conversationId = conversationsStore.activeConversation!.id;
++		agentSessionsStore.markConversationAsAgent(conversationId, skillId, skillTitle || skillId);
++
++		const currentName = conversationsStore.activeConversation?.name || '';
++		if (!currentName.startsWith('Agent') && !currentName.startsWith('[Agent]')) {
++			void conversationsStore.updateConversationName(conversationId, `Agent · ${skillTitle}`);
++		}
++
++		const { sessionId, signal } = agentSessionsStore.startSession({
++			conversationId,
++			skillId,
++			skillTitle: skillTitle || skillId,
++			requestText: message
++		});
++
++		uiStore.skillRunBusy = true;
++		try {
++			await chatStore.addMessage(
++				MessageRole.USER,
++				`[agent:${skillId}] ${message}`,
++				MessageType.TEXT
++			);
++			await chatStore.addMessage(
++				MessageRole.ASSISTANT,
++				`Agent running skill \`${skillId}\`…`,
++				MessageType.TEXT
++			);
++
++			const out = await runProductionSkill({
++				taskType: skillId,
++				requestText: message,
++				hours: uiStore.analysisHours || 24,
++				signal
++			});
++
++			if (signal.aborted) {
++				agentSessionsStore.completeSession(sessionId, false, 'cancelled');
++				await chatStore.addMessage(
++					MessageRole.ASSISTANT,
++					'_Agent cancelled._',
++					MessageType.TEXT
++				);
++				return;
++			}
++
++			const reply = out.ok ? out.markdown : `**Agent failed:** ${out.error}`;
++			agentSessionsStore.completeSession(sessionId, out.ok, out.ok ? undefined : out.error);
++			await chatStore.addMessage(MessageRole.ASSISTANT, reply, MessageType.TEXT);
++		} catch (e) {
++			const err = e instanceof Error ? e.message : String(e);
++			agentSessionsStore.completeSession(sessionId, false, err);
++			await chatStore.addMessage(
++				MessageRole.ASSISTANT,
++				`**Agent failed:** ${err}`,
++				MessageType.TEXT
++			);
++		} finally {
++			uiStore.skillRunBusy = false;
++		}
++	}
++
+ 	let lastScrolledConversationId: string | null = null;
+ 
+ 	// Every navigation lands anew: this screen outlives its routes, so coming
+@@ -374,12 +455,31 @@
+ 				{/if}
+ 			</div>
+ 
++			{#if uiStore.selectedSkillId}
++				<!-- Align left edge with ChatForm (mx-auto max-w-3xl) -->
++				<div
++					class="pointer-events-auto mb-2 mx-auto flex w-full max-w-3xl items-center gap-2 rounded-lg border border-border bg-background/95 px-3 py-2 text-xs shadow-sm backdrop-blur"
++				>
++					<span class="min-w-0 flex-1 truncate">
++						Next message runs skill
++						<b class="ml-1">{uiStore.selectedSkillTitle || uiStore.selectedSkillId}</b>
++						<span class="text-muted-foreground"> ({uiStore.analysisHours || 24}h)</span>
++					</span>
++					{#if uiStore.skillRunBusy}
++						<span class="text-muted-foreground">Running…</span>
++					{/if}
++					<Button size="sm" variant="ghost" onclick={() => uiStore.clearSelectedSkill()}>
++						Use normal chat
++					</Button>
++				</div>
++			{/if}
++
+ 			<ChatScreenForm
+ 				bind:this={chatScreenForm}
+ 				bind:uploadedFiles={fileUpload.uploadedFiles}
+ 				class="pointer-events-auto conversation-chat-form"
+-				disabled={hasPropsError || chatStore.isEditing()}
+-				isLoading={isCurrentConversationLoading}
++				disabled={hasPropsError || chatStore.isEditing() || uiStore.skillRunBusy}
++				isLoading={isCurrentConversationLoading || uiStore.skillRunBusy}
+ 				onFileRemove={fileUpload.handleFileRemove}
+ 				onFileUpload={fileUpload.handleFileUpload}
+ 				onSend={handleSendMessage}
+diff --git a/ui/apps/chat/src/lib/components/app/index.ts b/ui/apps/chat/src/lib/components/app/index.ts
+index a916f4b..90d7b7c 100644
+--- a/ui/apps/chat/src/lib/components/app/index.ts
++++ b/ui/apps/chat/src/lib/components/app/index.ts
+@@ -10,4 +10,5 @@ export * from './misc';
+ export * from './settings';
+ export * from './models';
+ export * from './navigation';
++export * from './production';
+ export * from './servers';
+diff --git a/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigation.svelte b/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigation.svelte
+index 2193aef..490c303 100644
+--- a/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigation.svelte
++++ b/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigation.svelte
+@@ -37,6 +37,7 @@
+ 	import { useMarqueeSelection } from '#lib/hooks/use-marquee-selection.svelte.ts';
+ 	import { RouterService } from '#lib/services/router.service.ts';
+ 	import {
++		agentSessionsStore,
+ 		chatStore,
+ 		conversationsStore,
+ 		deviceStore,
+@@ -366,6 +367,8 @@
+ 
+ 	function handleStopGeneration(id: string) {
+ 		chatStore.stopGenerationForChat(id);
++		agentSessionsStore.dropAliveForConversation(id);
++		uiStore.skillRunBusy = false;
+ 	}
+ 
+ 	/**
+@@ -541,6 +544,9 @@
+ 				if (isOnMobile) settingsSheetOpen = true;
+ 				else openDialog(() => (settingsDialogOpen = true));
+ 
++				break;
++			case SidebarAction.PRODUCTION:
++				uiStore.openProductionPanel('skills');
+ 				break;
+ 		}
+ 	}
+diff --git a/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigationConversationItem.svelte b/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigationConversationItem.svelte
+index c986ea9..5946248 100644
+--- a/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigationConversationItem.svelte
++++ b/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigationConversationItem.svelte
+@@ -17,6 +17,7 @@
+ 	import { useLongPress } from '#lib/hooks/use-long-press.svelte.ts';
+ 	import { RouterService } from '#lib/services/router.service.ts';
+ 	import {
++		agentSessionsStore,
+ 		chatStore,
+ 		deviceStore,
+ 		settingsStore,
+@@ -76,6 +77,17 @@
+ 
+ 	let isLoading = $derived(chatStore.getAllLoadingChats().includes(conversation.id));
+ 	let isLanding = $derived(sidebarDragStore.landingConvId === conversation.id);
++	let isAgent = $derived(agentSessionsStore.isAgentConversation(conversation.id));
++	let agentStatus = $derived(agentSessionsStore.getStatusForConversation(conversation.id));
++	let agentAlive = $derived(agentStatus === 'pending' || agentStatus === 'running');
++	let showBusy = $derived(isLoading || agentAlive);
++
++	function handleDropAgent(event: Event) {
++		event.stopPropagation();
++		agentSessionsStore.dropAliveForConversation(conversation.id);
++		uiStore.skillRunBusy = false;
++		onStop?.(conversation.id);
++	}
+ 
+ 	// the row's own controls (the fork link, stop, its menu) keep their press
+ 	function handlePointerDown(event: PointerEvent) {
+@@ -286,14 +298,16 @@
+ 					</Tooltip.Root>
+ 				{/if}
+ 
+-				{#if isLoading}
++				{#if showBusy}
+ 					<Tooltip.Root>
+ 						<Tooltip.Trigger>
+ 							<div
+-								aria-label="Stop generation"
++								aria-label={agentAlive ? 'Drop agent' : 'Stop generation'}
+ 								class="stop-button flex {ICON_CLASS_DEFAULT} shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground"
+-								onclick={handleStop}
+-								onkeydown={(e) => e.key === 'Enter' && handleStop(e)}
++								onclick={agentAlive ? handleDropAgent : handleStop}
++								onkeydown={(e) =>
++									e.key === 'Enter' && (agentAlive ? handleDropAgent(e) : handleStop(e))
++								}
+ 								role="button"
+ 								tabindex="0"
+ 							>
+@@ -304,11 +318,25 @@
+ 						</Tooltip.Trigger>
+ 
+ 						<Tooltip.Content>
+-							<p>Stop generation</p>
++							<p>{agentAlive ? 'Drop agent' : 'Stop generation'}</p>
+ 						</Tooltip.Content>
+ 					</Tooltip.Root>
+ 				{/if}
+ 
++				<span
++					class="shrink-0 rounded px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide {isAgent
++						? 'bg-primary/15 text-primary'
++						: 'bg-muted text-muted-foreground'}"
++				>
++					{isAgent ? 'Agent' : 'Chat'}
++				</span>
++
++				{#if agentAlive}
++					<span class="shrink-0 text-[10px] text-amber-600 dark:text-amber-400">
++						{agentStatus}
++					</span>
++				{/if}
++
+ 				<TruncatedText
+ 					class="text-body-sm max-md:text-body"
+ 					showTooltip={false}
+diff --git a/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigationFooter.svelte b/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigationFooter.svelte
+index c65c8e9..4b29617 100644
+--- a/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigationFooter.svelte
++++ b/ui/apps/chat/src/lib/components/app/navigation/SidebarNavigation/SidebarNavigationFooter.svelte
+@@ -1,8 +1,11 @@
+ <script lang="ts">
+ 	import SidebarNavigationActions from './SidebarNavigationActions.svelte';
++	import { Button } from '@ggml-org/llama-ui/ui/button';
+ 	import { SIDEBAR_FOOTER_ITEMS } from '#lib/constants/index.ts';
+ 	import type { SidebarAction } from '#lib/enums/index.ts';
+-	import { uiStore } from '#lib/stores/index.ts';
++	import { agentSessionsStore, uiStore } from '#lib/stores/index.ts';
++	import Bot from '@lucide/svelte/icons/bot';
++	import X from '@lucide/svelte/icons/x';
+ 
+ 	interface Props {
+ 		onAction?: (action: SidebarAction) => void;
+@@ -14,8 +17,62 @@
+ 	let isGrouped = $derived(
+ 		SIDEBAR_FOOTER_ITEMS.filter((item) => uiStore.isSidebarActionShown(item.action)).length > 1
+ 	);
++
++	let alive = $derived(agentSessionsStore.aliveCount);
+ </script>
+ 
++<!-- Alive agents summary above Models/Settings -->
++{#if uiStore.isSidebarExpanded}
++	<div class="mx-2 mb-1.5 rounded-lg border border-border bg-muted/30 px-2 py-1.5 text-xs">
++		<div class="flex items-center gap-2">
++			<Bot class="size-3.5 shrink-0 text-muted-foreground" />
++			<span class="min-w-0 flex-1 truncate">
++				{#if alive > 0}
++					<span class="font-medium text-amber-600 dark:text-amber-400">{alive}</span>
++					agent{alive === 1 ? '' : 's'} alive
++				{:else}
++					<span class="text-muted-foreground">0 agents alive</span>
++				{/if}
++			</span>
++			{#if alive > 0}
++				<Button
++					size="sm"
++					variant="ghost"
++					class="h-6 gap-1 px-1.5 text-[11px]"
++					onclick={() => {
++						agentSessionsStore.dropAllAlive();
++						uiStore.skillRunBusy = false;
++					}}
++					aria-label="Drop all alive agents"
++				>
++					<X class="size-3" />
++					Drop
++				</Button>
++			{/if}
++		</div>
++		{#if alive > 0}
++			<ul class="mt-1 max-h-24 space-y-0.5 overflow-auto text-[11px] text-muted-foreground">
++				{#each agentSessionsStore.aliveSessions as s (s.id)}
++					<li class="flex items-center gap-1">
++						<span class="min-w-0 flex-1 truncate"
++							>{s.skillTitle}
++							<span class="opacity-70">({s.status})</span></span
++						>
++						<button
++							type="button"
++							class="shrink-0 text-destructive hover:underline"
++							onclick={() => {
++								agentSessionsStore.dropSession(s.id);
++								uiStore.skillRunBusy = false;
++							}}>drop</button
++						>
++					</li>
++				{/each}
++			</ul>
++		{/if}
++	</div>
++{/if}
++
+ <!-- the footer: managing the app around the chats. Two or more rows are a group inset in the
+      sidebar, rounded concentric with it (see the nested surfaces in app.css); a single row sits
+      on the sidebar as the top actions do -->
+diff --git a/ui/apps/chat/src/lib/constants/ui.constants.ts b/ui/apps/chat/src/lib/constants/ui.constants.ts
+index fb68157..a07fcd5 100644
+--- a/ui/apps/chat/src/lib/constants/ui.constants.ts
++++ b/ui/apps/chat/src/lib/constants/ui.constants.ts
+@@ -6,6 +6,7 @@ import {
+ 	SHORTCUT_SETTINGS
+ } from './keyboard-shortcuts.constants';
+ import { MODELS_ROUTE_ID, SETTINGS_ROUTE_ID } from './routes.constants';
++import Bot from '@lucide/svelte/icons/bot';
+ import Search from '@lucide/svelte/icons/search';
+ import Settings from '@lucide/svelte/icons/settings';
+ import SquarePen from '@lucide/svelte/icons/square-pen';
+@@ -167,7 +168,7 @@ export const ROW_LONG_PRESS_SLOP_PX = 8;
+ /** Max height for tool-result code blocks (json / source / diff / streaming code). */
+ export const MAX_HEIGHT_CODE_BLOCK = '22rem';
+ 
+-/** The sidebar's actions at its top: starting, finding and organizing chats. */
++/** The sidebar's actions at its top: New chat → New agent → Search (both kinds). */
+ export const SIDEBAR_ACTIONS_ITEMS: DesktopIconStripItem[] = [
+ 	{
+ 		action: SidebarAction.NEW_CHAT,
+@@ -175,6 +176,12 @@ export const SIDEBAR_ACTIONS_ITEMS: DesktopIconStripItem[] = [
+ 		keys: SHORTCUT_NEW_CHAT,
+ 		tooltip: 'New chat'
+ 	},
++	{
++		action: SidebarAction.PRODUCTION,
++		icon: Bot,
++		tooltip: 'New agent'
++	},
++	// Search works for chat and agent conversations.
+ 	{ action: SidebarAction.SEARCH, icon: Search, keys: SHORTCUT_SEARCH, tooltip: 'Search' }
+ ];
+ 
+diff --git a/ui/apps/chat/src/lib/enums/ui.enums.ts b/ui/apps/chat/src/lib/enums/ui.enums.ts
+index df87f3d..9d44b6c 100644
+--- a/ui/apps/chat/src/lib/enums/ui.enums.ts
++++ b/ui/apps/chat/src/lib/enums/ui.enums.ts
+@@ -14,6 +14,7 @@ export enum ScrollCarouselVariant {
+ export enum SidebarAction {
+ 	MANAGE_MODELS = 'manage-models',
+ 	NEW_CHAT = 'new-chat',
++	PRODUCTION = 'production',
+ 	SEARCH = 'search',
+ 	SETTINGS = 'settings'
+ }
+diff --git a/ui/apps/chat/src/lib/stores/index.ts b/ui/apps/chat/src/lib/stores/index.ts
+index 3ca69b1..582c1ad 100644
+--- a/ui/apps/chat/src/lib/stores/index.ts
++++ b/ui/apps/chat/src/lib/stores/index.ts
+@@ -59,6 +59,9 @@ export { serverStore } from './llama-server.svelte';
+ // UI / LAYOUT
+ export { uiStore } from './ui.svelte';
+ 
++// PRODUCTION AGENT SESSIONS (skill runs / alive agents)
++export { agentSessionsStore } from './agent-sessions.svelte';
++
+ // SETTINGS / UI PREFERENCES
+ export { settingsStore } from './settings/index.svelte';
+ 
+diff --git a/ui/apps/chat/src/lib/stores/ui.svelte.ts b/ui/apps/chat/src/lib/stores/ui.svelte.ts
+index da9eeea..f450760 100644
+--- a/ui/apps/chat/src/lib/stores/ui.svelte.ts
++++ b/ui/apps/chat/src/lib/stores/ui.svelte.ts
+@@ -113,6 +113,61 @@ class UiStore {
+ 	/** Open state of the MCP servers dialog. */
+ 	mcpServersOpen = $state(false);
+ 
++	/** Production AI Agent side panel (skills / tools / dashboard). Open by default. */
++	productionPanelOpen = $state(
++		browser ? localStorage.getItem('production-panel-open') !== 'false' : true
++	);
++	productionPanelTab = $state<'dashboard' | 'skills' | 'tools'>('skills');
++
++	/** Selected production skill (task_type). Next chat send runs /api/v1/agent/analyze. */
++	selectedSkillId = $state<string | null>(
++		browser ? localStorage.getItem('production-selected-skill') : null
++	);
++	selectedSkillTitle = $state<string | null>(
++		browser ? localStorage.getItem('production-selected-skill-title') : null
++	);
++	/** Hours window passed to analyze when a skill is selected. */
++	analysisHours = $state<number>(24);
++	skillRunBusy = $state(false);
++
++	toggleProductionPanel(tab?: 'dashboard' | 'skills' | 'tools'): void {
++		if (tab) this.productionPanelTab = tab;
++		this.productionPanelOpen = !this.productionPanelOpen;
++		if (browser) localStorage.setItem('production-panel-open', String(this.productionPanelOpen));
++	}
++
++	openProductionPanel(tab: 'dashboard' | 'skills' | 'tools' = 'skills'): void {
++		this.productionPanelTab = tab;
++		this.productionPanelOpen = true;
++		if (browser) localStorage.setItem('production-panel-open', 'true');
++	}
++
++	closeProductionPanel(): void {
++		this.productionPanelOpen = false;
++		if (browser) localStorage.setItem('production-panel-open', 'false');
++	}
++
++	selectSkill(id: string, title?: string): void {
++		this.selectedSkillId = id;
++		this.selectedSkillTitle = title || id;
++		this.productionPanelOpen = true;
++		this.productionPanelTab = 'skills';
++		if (browser) {
++			localStorage.setItem('production-selected-skill', id);
++			localStorage.setItem('production-selected-skill-title', title || id);
++			localStorage.setItem('production-panel-open', 'true');
++		}
++	}
++
++	clearSelectedSkill(): void {
++		this.selectedSkillId = null;
++		this.selectedSkillTitle = null;
++		if (browser) {
++			localStorage.removeItem('production-selected-skill');
++			localStorage.removeItem('production-selected-skill-title');
++		}
++	}
++
+ 	/** Model the details drawer shows, a qualified id or a raw model name. */
+ 	modelDetailsFocus = $state<string | null>(null);
+ 
+diff --git a/ui/apps/chat/src/routes/+layout.svelte b/ui/apps/chat/src/routes/+layout.svelte
+index b8fb56a..26e2500 100644
+--- a/ui/apps/chat/src/routes/+layout.svelte
++++ b/ui/apps/chat/src/routes/+layout.svelte
+@@ -10,6 +10,7 @@
+ 		DropImportOverlay,
+ 		GlassKey,
+ 		MenuIcon,
++		ProductionPanel,
+ 		SidebarNavigation
+ 	} from '#lib/components/app/index.ts';
+ 	import { PwaMetaTags, PwaRefreshAlert } from '#lib/components/pwa/index.ts';
+@@ -429,6 +430,10 @@
+ 			{@render children?.()}
+ 		</div>
+ 
++		{#if uiStore.productionPanelOpen}
++			<ProductionPanel />
++		{/if}
++
+ 		<!-- frames the slid page as a rounded card; its corners are masked in the sidebar tint -->
+ 		{#if deviceStore.isMobile}
+ 			<!-- a soft shadow cast on the sidebar beside the slid page, so the two read apart. It lies

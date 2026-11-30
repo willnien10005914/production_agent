@@ -1,5 +1,7 @@
 # Production AI Agent（Jetson Orin Nano 離線生產 Agent）
 
+> 繁體中文快速上手（含 API Key、Llama Chat 截圖）：[`README.zh-TW.md`](README.zh-TW.md)
+
 在工廠區網或完全離線環境中運行：接收 Windows Fixture PC 的測試 log → 正規化存入 SQLite → 以 SQL/Python 做良率、Multi-up 失敗分析、規則引擎 → 由本地 LLM（PydanticAI）**只負責解釋證據**，產生工程師摘要。
 實作依據：`production_ai_agent_jetson_cursor_spec.md`（Phase 0–3 的垂直切片）。
 
@@ -11,22 +13,29 @@
 
 ```bash
 unzip production-agent.zip && cd production-agent   # 或 git clone
-./install.sh            # 建 .venv、裝套件、產生 .env(含隨機 API key)、建 DB、跑自我測試
-./run.sh demo           # (可選) 載入「合成示範資料」，UI 會標示 DEMO
-./run.sh                # 啟動  → http://<jetson-ip>:8000/
+./install.sh --pull-model   # 建 .venv、裝套件、裝 llama-server、下載 Qwen2.5 GGUF、產生 .env、建 DB
+# (一次) 建置客製 Llama Chat UI（需 Node >= 20）：
+./scripts/build_llama_chat.sh
+./run.sh llm                # 啟動 llama-server（CUDA，:8080）
+./run.sh demo               # (可選) 載入「合成示範資料」，UI 會標示 DEMO
+./run.sh                    # 統一 UI → http://<jetson-ip>:8000/
 ```
+
+**統一 Web UI**：`:8000` 提供修改過的 **Llama Chat**（開源 Llama Chat / Svelte）。左側是對話；側欄底部 **Production dashboard** 會在右側打開工廠 Dashboard / Skills 面板（iframe）。舊版純 Dashboard 仍可用 `/legacy`。llama-server API 由 agent 同源代理（`/v1`、`/props`…）。
 
 `install.sh` 選項：
 
 | 選項 | 說明 |
 |---|---|
-| `--pull-model` | 另外執行 `ollama pull $LLM_MODEL`（預設**不會**自動下載大模型） |
+| `--pull-model` | 下載 Qwen2.5-1.5B Instruct GGUF 到 `models/`（預設**不會**自動下載） |
+| `--skip-llama` | 不安裝 `llama-server` |
+| `--use-ollama` | 改走 Ollama（不安裝 llama-server；`--pull-model` 時改 `ollama pull`） |
 | `--wheelhouse DIR` | 離線安裝：先在同架構、同 Python 版本的連網機器執行 `pip download -d wheels -r requirements.txt`，再把 `wheels/` 帶過來 |
-| `--with-systemd` | 安裝並啟用 `production-agent.service`（開機自動啟動，需要 sudo） |
+| `--with-systemd` | 安裝並啟用 `production-agent.service` + `llama-server.service`（需要 sudo） |
 | `--python PATH` | 指定 Python（需 ≥ 3.10） |
 | `--skip-tests` | 略過安裝後自我測試 |
 
-`run.sh` 子命令：`start`（預設）、`demo`、`status`、`test`、`initdb`、`collector`。
+`run.sh` 子命令：`start`（預設）、`llm`、`llm-stop`、`demo`、`status`、`test`、`initdb`、`collector`。
 
 **Python 版本**：規格建議 3.11+。JetPack 6（Ubuntu 22.04）內建 3.10，本專案需要 **≥ 3.10**（FastAPI / Pydantic / PydanticAI 皆支援），安裝時**不會**更動系統 Python，全部裝在 `.venv`。若你要 3.11+，用 `./install.sh --python /path/to/python3.11`。
 
@@ -35,17 +44,21 @@ unzip production-agent.zip && cd production-agent   # 或 git clone
 LLM 只透過 `app/agent/llm_provider.py` 這一個 adapter 存取，換 runtime 只改 `.env`：
 
 ```bash
-# A) Ollama（預設）
-ollama pull qwen3:1.7b
-# .env:  LLM_BASE_URL=http://127.0.0.1:11434/v1   LLM_MODEL=qwen3:1.7b
+# A) llama.cpp / llama-server（預設，Jetson CUDA）
+./install.sh --pull-model
+./run.sh llm
+# .env:  LLM_BASE_URL=http://127.0.0.1:8080/v1
+#        LLM_MODEL=qwen2.5-1.5b-instruct
+#        LLM_MODEL_PATH=models/qwen2.5-1.5b-instruct-q4_k_m.gguf
 
-# B) llama.cpp（你之前提到的方式）
-llama-server -m /path/to/model.gguf -c 8192 --port 8080 -ngl 99     # Jetson 需 CUDA 版編譯
-# .env:  LLM_BASE_URL=http://127.0.0.1:8080/v1   LLM_MODEL=<任意名稱，llama-server 通常不檢查>
+# B) Ollama
+./install.sh --use-ollama --pull-model
+# .env:  LLM_BASE_URL=http://127.0.0.1:11434/v1   LLM_MODEL=qwen2.5:1.5b
 ```
 
-- **模型名稱請先在你的裝置上確認並壓測**（規格 §3：不要假設參數量就等於 8GB 上可用）。`LLM_MODEL` 預設值只是佔位。
-- 一次只載入一個模型、context 從 8K 起；`./run.sh status` 或畫面右上角可看 LLM 是否連得上、模型是否存在。
+- 預設模型是 **Qwen2.5-1.5B-Instruct Q4_K_M GGUF**（約 1.1GB），適合 Orin Nano 8GB。
+- `install.sh` 會把 CUDA 版 `llama-server` 裝到 `third_party/llama-server/current/`。
+- 一次只載入一個模型、context 從 8K 起；`./run.sh status` 或畫面右上角可看 LLM 是否連得上。
 - `LLM_OUTPUT_MODE=prompted`（預設）把 JSON schema 放進 prompt，**不依賴模型的 tool calling**，對小模型較穩；若你的模型 tool calling 可靠，可改 `tool`。
 - **LLM 掛掉時**：收資料、SQL 分析、規則引擎、Dashboard 全部照常，分析任務自動退回「確定性報告」（報告會標示 `generated_by: deterministic_fallback`）。
 - 沒有 GPU 的 Intel 筆電：同樣可用（`llama-server` CPU 版或 Ollama CPU）；本專案本身是純 CPU、約數十 MB RAM。

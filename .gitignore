@@ -9,3 +9,9 @@ data/logs/
 data/collector_state.db*
 data/demo/
 collector/collector_config.json
+models/*.gguf
+third_party/llama-server/
+third_party/llama.cpp/
+third_party/llama-chat-src/
+app/web/llama-chat/
+

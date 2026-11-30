@@ -1,0 +1,25 @@
+[Unit]
+Description=llama.cpp OpenAI-compatible server (Qwen2.5 GGUF)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__APP_DIR__
+Environment=LLAMA_ARG_HOST=127.0.0.1
+Environment=LLAMA_ARG_PORT=8080
+# Keep inference local to the agent host by default.
+ExecStart=__APP_DIR__/third_party/llama-server/current/llama-server \
+  -m __MODEL_PATH__ \
+  -c 8192 \
+  --port 8080 \
+  --host 127.0.0.1 \
+  -ngl 99
+Restart=on-failure
+RestartSec=5
+# Orin Nano 8GB: leave headroom for the agent + OS.
+MemoryHigh=5G
+
+[Install]
+WantedBy=multi-user.target

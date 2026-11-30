@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skills & Tools</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#1b1f24; --mut:#5c6670; --line:#dde1e6; --acc:#0b6cff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171a; --card:#1d2227; --fg:#e8ebee; --mut:#98a2ad; --line:#2f363d; --acc:#5aa2ff; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Noto Sans TC",sans-serif; background:var(--bg); color:var(--fg); padding:12px; }
+  h1 { font-size:16px; margin:0 0 8px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); margin:16px 0 8px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .muted { color:var(--mut); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:10px; }
+  .card h3 { margin:0 0 4px; font-size:14px; }
+  .card.hidden { display:none; }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:12px; margin:8px 0 0; max-height:220px; overflow:auto; background:var(--bg); padding:8px; border-radius:6px; border:1px solid var(--line); }
+  code { font-size:12px; }
+  label { display:block; margin-bottom:8px; font-size:13px; }
+  input { font:inherit; width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:inherit; }
+  .banner { padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); margin-bottom:12px; }
+  .row { display:grid; gap:8px; margin-bottom:12px; }
+  .pill { font-size:11px; padding:1px 7px; border-radius:99px; border:1px solid var(--line); color:var(--mut); }
+  .tabs { display:flex; gap:6px; margin-bottom:12px; }
+  .tabs button { font:inherit; padding:6px 10px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:inherit; cursor:pointer; }
+  .tabs button.active { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .sec { display:none; } .sec.active { display:block; }
+</style>
+</head>
+<body>
+  <h1>Skills & Tools</h1>
+  <div class="banner muted">Browse production skills (<code>SKILL.md</code>) and fixed tools. Chat Search (⌘/Ctrl+K) stays in Llama Chat for conversations.</div>
+  <div class="row">
+    <label>API key <input id="apikey" type="password" placeholder="X-API-Key from .env"></label>
+    <label>Search skills & tools <input id="q" type="search" placeholder="Filter by name or text…"></label>
+  </div>
+  <div class="tabs">
+    <button type="button" id="tab-skills" class="active">Skills</button>
+    <button type="button" id="tab-tools">Tools</button>
+  </div>
+  <section id="sec-skills" class="sec active">
+    <h2>Skills <span id="skills-count" class="pill">0</span></h2>
+    <div id="skills" class="muted">Loading…</div>
+  </section>
+  <section id="sec-tools" class="sec">
+    <h2>Tools <span id="tools-count" class="pill">0</span></h2>
+    <div id="tools" class="muted">Loading…</div>
+  </section>
+<script>
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const initialTab = params.get("tab") === "tools" ? "tools" : "skills";
+$("apikey").value = sessionStorage.getItem("apikey") || "";
+let cache = { skills: [], tools: [] };
+
+function setTab(tab) {
+  $("tab-skills").classList.toggle("active", tab === "skills");
+  $("tab-tools").classList.toggle("active", tab === "tools");
+  $("sec-skills").classList.toggle("active", tab === "skills");
+  $("sec-tools").classList.toggle("active", tab === "tools");
+  const u = new URL(location.href);
+  u.searchParams.set("tab", tab);
+  history.replaceState(null, "", u);
+}
+$("tab-skills").onclick = () => setTab("skills");
+$("tab-tools").onclick = () => setTab("tools");
+setTab(initialTab);
+
+$("apikey").onchange = () => { sessionStorage.setItem("apikey", $("apikey").value); load(); };
+$("q").oninput = () => render();
+
+async function api(path) {
+  const r = await fetch(path, { headers: { "X-API-Key": $("apikey").value } });
+  if (!r.ok) throw new Error(r.status + " " + r.statusText);
+  return r.json();
+}
+function card(title, body, haystack) {
+  const d = document.createElement("div");
+  d.className = "card";
+  d.dataset.hay = haystack.toLowerCase();
+  const h = document.createElement("h3"); h.textContent = title; d.append(h);
+  if (typeof body === "string") {
+    const p = document.createElement("div"); p.className = "muted"; p.textContent = body; d.append(p);
+  } else d.append(body);
+  return d;
+}
+function applyFilter(root) {
+  const q = $("q").value.trim().toLowerCase();
+  let shown = 0;
+  [...root.querySelectorAll(".card")].forEach(c => {
+    const ok = !q || (c.dataset.hay || "").includes(q);
+    c.classList.toggle("hidden", !ok);
+    if (ok) shown++;
+  });
+  return shown;
+}
+function render() {
+  const sk = $("skills"); sk.replaceChildren();
+  cache.skills.forEach(s => {
+    const pre = document.createElement("pre"); pre.textContent = s.preview || "";
+    const title = s.id + (s.title ? " — " + s.title : "");
+    sk.append(card(title, pre, `${s.id} ${s.title || ""} ${s.preview || ""}`));
+  });
+  if (!cache.skills.length) sk.textContent = "No skills found";
+  $("skills-count").textContent = String(applyFilter(sk));
+
+  const tl = $("tools"); tl.replaceChildren();
+  cache.tools.forEach(t => {
+    tl.append(card(t.name, t.doc || "(no docstring)", `${t.name} ${t.doc || ""}`));
+  });
+  if (!cache.tools.length) tl.textContent = "No tools found";
+  $("tools-count").textContent = String(applyFilter(tl));
+}
+async function load() {
+  try {
+    const data = await api("/api/v1/skills");
+    cache.skills = data.skills || [];
+    cache.tools = data.tools || [];
+    render();
+  } catch (e) {
+    $("skills").textContent = "Error: " + e.message + " (paste AGENT_API_KEY above)";
+    $("tools").textContent = "";
+    $("skills-count").textContent = "0";
+    $("tools-count").textContent = "0";
+  }
+}
+load();
+</script>
+</body>
+</html>

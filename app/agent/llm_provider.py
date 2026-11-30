@@ -37,9 +37,20 @@ class LLMProvider:
             req = urllib.request.Request(self.base_url + "/models", headers={"Authorization": f"Bearer {self.api_key}"})
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 data = json.loads(r.read().decode("utf-8"))
-            names = [m.get("id") for m in data.get("data", [])]
+            names = [m.get("id") for m in data.get("data", []) if m.get("id")]
+            # llama-server often reports the GGUF filesystem path as the model id.
+            # Accept exact match, basename/suffix match, or a single loaded model.
+            available = None
+            if names:
+                wanted = self.model
+                available = (
+                    wanted in names
+                    or any(n.endswith(wanted) or n.rstrip("/").endswith("/" + wanted) for n in names)
+                    or any(n.rstrip("/").split("/")[-1].startswith(wanted) for n in names)
+                    or len(names) == 1
+                )
             return {"enabled": True, "reachable": True, "model": self.model,
-                    "model_available": (self.model in names) if names else None, "available_models": names[:20]}
+                    "model_available": available, "available_models": names[:20]}
         except (urllib.error.URLError, OSError, ValueError) as exc:
             return {"enabled": True, "reachable": False, "model": self.model, "detail": str(exc)}
 
