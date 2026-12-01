@@ -17,4 +17,6 @@ third_party/llama-chat-src/
 app/web/llama-chat/
 # Local TRD / raw FCT samples — never commit
 temp/
+# Release staging / archives
+dist/
 
