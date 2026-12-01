@@ -4,6 +4,10 @@ from __future__ import annotations
 import re
 
 _ROUTES: list[tuple[str, re.Pattern]] = [
+    ("manufacturing_sandbox", re.compile(
+        r"sandbox|xu6|manufactur|production\s*order|六板|模擬產線|製造模擬|body_controller|glove_hub|compute.?hat",
+        re.I,
+    )),
     ("daily_summary", re.compile(r"daily|shift|summary|日報|每日|班別|摘要|總結", re.I)),
     ("risk_assessment", re.compile(r"risk|風險", re.I)),
     ("yield_analysis", re.compile(r"yield|fpy|良率|直通率", re.I)),

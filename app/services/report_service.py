@@ -86,6 +86,46 @@ def build(task_type: str, results: list[tuple[str, dict, dict]]) -> dict:
                         add_ev(ev_id, "test_result", "Failing test result referenced by rule")
                     elif ev_id.startswith("FH:"):
                         add_ev(ev_id, "fixture_history", "Fixture history record referenced by rule")
+        elif tool == "inspect_temp_fct_logs":
+            eid = "TEMP:index"
+            # Evidence.source_type is a closed literal set — use "document" for FCT files.
+            src_label = "chat upload(s)" if out.get("from_upload") else f"temp/ ({out.get('temp_dir')})"
+            add_ev(eid, "document", f"RAG index over {src_label} ({out.get('file_count', 0)} files)")
+            if out.get("error"):
+                limitations.append(f"FCT inspection: {out['error']}")
+                facts.append(f"[{eid}] FCT inspection error: {out['error']}")
+            else:
+                facts.append(
+                    f"[{eid}] Inspected {src_label}: {out.get('file_count', 0)} file(s), "
+                    f"{out.get('pair_count', 0)} PASS/FAIL pair(s), "
+                    f"{out.get('fail_chunk_count', 0)} failing step chunk(s)."
+                )
+            for pair in (out.get("pairs") or [])[:8]:
+                pk = pair.get("product_key")
+                pf = pair.get("pass_file") or {}
+                ff = pair.get("fail_file") or {}
+                facts.append(
+                    f"[TEMP:pair:{pk}] PASS={pf.get('sequence_status')} ({pf.get('file')}) / "
+                    f"FAIL={ff.get('sequence_status')} ({ff.get('file')}); "
+                    f"failing_steps={len(pair.get('failing_steps') or [])}."
+                )
+            for ch in (out.get("chunks") or [])[:20]:
+                ceid = ch.get("evidence_id") or "TEMP:chunk"
+                detail = ch.get("detail") or {}
+                add_ev(
+                    ceid,
+                    "document",
+                    f"{ch.get('product_key')} {ch.get('step_identifier')}.{ch.get('param_name')}",
+                )
+                lim = ""
+                if detail.get("lower_limit") is not None or detail.get("upper_limit") is not None:
+                    lim = f" limits=[{detail.get('lower_limit')},{detail.get('upper_limit')}]"
+                elif detail.get("target_value") is not None:
+                    lim = f" target={detail.get('target_value')!r}"
+                facts.append(
+                    f"[{ceid}] {ch.get('text')}{lim}"
+                    + (f" | action: {detail.get('reject_action')}" if detail.get("reject_action") else "")
+                )
     if task_type != "daily_summary" and not alerts and risk is not None:
         facts.append("[METRIC:risk] No rule alerts fired in this window.")
 
@@ -97,13 +137,43 @@ def build(task_type: str, results: list[tuple[str, dict, dict]]) -> dict:
             "supporting_evidence": support, "contradicting_evidence": [],
             "investigation_needed": [a["recommendation"]],
         })
+    # Hypotheses from temp FCT RAG chunks (step/limit failures only)
+    for tool, _args, out in results:
+        if tool != "inspect_temp_fct_logs":
+            continue
+        src = "uploaded FCT log" if out.get("from_upload") else "temp/ FCT log"
+        for ch in (out.get("chunks") or [])[:4]:
+            ceid = ch.get("evidence_id")
+            if not ceid or ceid not in evidence:
+                continue
+            detail = ch.get("detail") or {}
+            if not ch.get("step_identifier") and not detail.get("param_name"):
+                continue  # PASS-only informational chunk
+            action = detail.get("reject_action") or "Review DUT power/IMU/boost wiring per TRD/FCT step."
+            hyps.append({
+                "statement": (
+                    f"Unconfirmed: {ch.get('product_key')} failed at step_identifier="
+                    f"{ch.get('step_identifier')} ({ch.get('param_name')}) per {src}."
+                ),
+                "supporting_evidence": [ceid],
+                "contradicting_evidence": [],
+                "investigation_needed": [action],
+            })
     limitations.append("Hypotheses are NOT confirmed root causes; engineer review is required.")
     return {"facts": facts, "evidence": list(evidence.values()), "alerts": alerts, "risk": risk,
             "limitations": list(dict.fromkeys(limitations)), "hypotheses": hyps, "rules_version": rules_version}
 
 
-def fallback_summary(task_type: str, built: dict) -> str:
+def fallback_summary(task_type: str, built: dict, reply_language: str = "en") -> str:
     risk = built.get("risk")
+    if reply_language == "zh-TW":
+        parts = [f"{task_type}（規則摘要；未使用 LLM）。"]
+        if risk:
+            parts.append(
+                f"規則風險：{risk['risk_level']}（分數 {risk['risk_score']}，{risk['alert_count']} 則警示）。"
+            )
+        parts.append(f"下方列出 {len(built['facts'])} 項觀測事實。")
+        return "".join(parts)
     parts = [f"{task_type.replace('_', ' ').title()} (deterministic summary; LLM not used)."]
     if risk:
         parts.append(f"Rule-based risk: {risk['risk_level']} (score {risk['risk_score']}, {risk['alert_count']} alert(s)).")

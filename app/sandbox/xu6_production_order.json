@@ -1,0 +1,118 @@
+{
+  "program": "XU6 EVT",
+  "trd_reference": "temp/XU6 EVT TRD _1105 .xlsx",
+  "year": 2026,
+  "notes": [
+    "Dates are month/day from the production order (Dec 2026).",
+    "Stations SMT + BFT come from the TRD sheets (Test Station column).",
+    "BFT uses customer-fixture FCT logs under temp/ as measurement templates.",
+    "BODY_EM_RX_NODE SMT2 notes a line change B22→B32."
+  ],
+  "stations_from_trd": {
+    "SMT": {
+      "function": "Surface-mount process check",
+      "test_items": ["SPI_Paste", "AOI_Placement", "AOI_Solder"],
+      "criteria": "In-line SMT quality gates before BFT"
+    },
+    "BFT": {
+      "function": "Board Function Test (customer fixture)",
+      "test_items": ["CustomerFixture_FCT"],
+      "criteria": "Judged by customer FCT log (PASS/FAIL + step measurements)"
+    }
+  },
+  "boards": [
+    {
+      "item": "BODY_CONTROLLER",
+      "line": "B12",
+      "smt1": "12/7",
+      "smt2": "12/24",
+      "trd_sheet": "Body Controller",
+      "fct_templates": {
+        "pass": null,
+        "fail": null,
+        "synthetic_program": "body_controller_fct"
+      },
+      "station_id_smt": "SMT-B12",
+      "station_id_bft": "BFT-BODY-CONTROLLER",
+      "fixture_id": "FIX-BODY-CONTROLLER-01",
+      "part_prefix": "20001455xB"
+    },
+    {
+      "item": "GLOVE_HUB",
+      "line": null,
+      "smt1": null,
+      "smt2": "12/28",
+      "trd_sheet": "Glove hub",
+      "fct_templates": {
+        "pass": "glovehub-fct-01_PASS_MTQ261029000050.json",
+        "fail": "glovehub-fct-01_FAIL_MTQ261029000094.json"
+      },
+      "station_id_smt": "SMT-GLOVE-HUB",
+      "station_id_bft": "BFT-GLOVE-HUB",
+      "fixture_id": "FIX-GLOVE-HUB-01",
+      "part_prefix": "200040003B"
+    },
+    {
+      "item": "BODY_EM_RX_NODE",
+      "line": "B22",
+      "smt1": "12/7",
+      "smt2": "12/28",
+      "line_change_note": "換線 B32",
+      "line_after_smt2": "B32",
+      "trd_sheet": "Body RX node",
+      "fct_templates": {
+        "pass": "figsuit_body_rx_fct_PASS_200014558B_26101600165.json",
+        "fail": "figsuit_body_rx_fct_FAIL_200014558B_2610160007E.json"
+      },
+      "station_id_smt": "SMT-B22",
+      "station_id_bft": "BFT-BODY-RX",
+      "fixture_id": "FIX-BODY-RX-01",
+      "part_prefix": "200014558B"
+    },
+    {
+      "item": "PCBA_PUCK_COMPUTE_HAT",
+      "line": "B32",
+      "smt1": "12/7",
+      "smt2": "12/23",
+      "trd_sheet": "Body Controller",
+      "fct_templates": {
+        "pass": "computehat-fct-01_PASS_NET261105000050.json",
+        "fail": "computehat-fct-01_FAIL_NET261105000111.json"
+      },
+      "station_id_smt": "SMT-B32",
+      "station_id_bft": "BFT-COMPUTE-HAT",
+      "fixture_id": "FIX-COMPUTE-HAT-01",
+      "part_prefix": "200015227A"
+    },
+    {
+      "item": "BODY_EM_TX_NODE",
+      "line": "B22",
+      "smt1": "12/8",
+      "smt2": "12/28",
+      "trd_sheet": "Body Tx node",
+      "fct_templates": {
+        "pass": "figsuit_body_tx_fct_PASS_200014556B_26101900001A.json",
+        "fail": "figsuit_body_tx_fct_FAIL_200014556B_261019000063.json"
+      },
+      "station_id_smt": "SMT-B22",
+      "station_id_bft": "BFT-BODY-TX",
+      "fixture_id": "FIX-BODY-TX-01",
+      "part_prefix": "200014556B"
+    },
+    {
+      "item": "GLOVE_FINGER_EM_RX_NODE",
+      "line": "B32",
+      "smt1": "12/8",
+      "smt2": "12/24",
+      "trd_sheet": "Glove Rx",
+      "fct_templates": {
+        "pass": "figsuit_glove_rx_node_fct_PASS_200014197B_MTQ261029000803.json",
+        "fail": "figsuit_glove_rx_node_fct_FAIL_200014197B_MTQ261021000315.json"
+      },
+      "station_id_smt": "SMT-B32",
+      "station_id_bft": "BFT-GLOVE-RX",
+      "fixture_id": "FIX-GLOVE-RX-01",
+      "part_prefix": "200014197B"
+    }
+  ]
+}

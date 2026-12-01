@@ -14,6 +14,7 @@ import os
 from datetime import datetime, timedelta
 
 from app.agent import policies
+from app.agent.language import detect_reply_language, language_instruction, normalize_explanation
 from app.agent.llm_provider import LLMProvider, LLMUnavailable
 from app.agent.output_schemas import AnalysisReport, Evidence, Hypothesis
 from app.config import Settings
@@ -136,7 +137,26 @@ class Controller:
                 raise TaskError(f"tool '{tool_name}' not permitted for {task_type}", 500)
             fn = TOOLS[tool_name]
             accepted = set(inspect.signature(fn).parameters) - {"ctx"}
-            args = {k: v for k, v in {**base, **extra}.items() if k in accepted and v is not None}
+            merged = {**base, **extra}
+            # RAG over temp/ + optional chat uploads.
+            if tool_name == "inspect_temp_fct_logs":
+                import re as _re
+
+                if not merged.get("query") and request_text:
+                    q = _re.sub(r"^\[(?:agent|skill):[^\]]+\]\s*", "", request_text.strip(), flags=_re.I)
+                    merged["query"] = q[:200]
+                atts = params.get("attachments")
+                if atts:
+                    # Pydantic models or dicts from AnalyzeRequest
+                    cleaned = []
+                    for a in atts:
+                        if hasattr(a, "model_dump"):
+                            a = a.model_dump()
+                        if isinstance(a, dict) and a.get("name") and a.get("content"):
+                            cleaned.append({"name": str(a["name"]), "content": str(a["content"])})
+                    if cleaned:
+                        merged["attachments"] = cleaned
+            args = {k: v for k, v in merged.items() if k in accepted and v is not None}
             started = to_iso(utc_now())
             try:
                 out = await asyncio.wait_for(asyncio.to_thread(fn, self.ctx, **args), timeout=self.s.tool_timeout_s + 2)
@@ -147,10 +167,14 @@ class Controller:
             results.append((tool_name, args, out))
 
         built = report_service.build(task_type, results)
+        reply_language = detect_reply_language(request_text)
         summary, hyps, generated_by, llm_note = None, built["hypotheses"], "deterministic_fallback", None
         if self.llm.enabled:
             try:
-                expl = await self.llm.explain(self._prompt(task_type, request_text, built), timeout=max(5.0, self.s.analysis_timeout_s - 15))
+                expl = await self.llm.explain(
+                    self._prompt(task_type, request_text, built, reply_language),
+                    timeout=max(5.0, self.s.analysis_timeout_s - 15),
+                )
                 summary = expl.summary.strip() or None
                 valid_ids = {e["evidence_id"] for e in built["evidence"]}
                 llm_h = []
@@ -166,13 +190,14 @@ class Controller:
                 if summary:
                     generated_by = "llm"
                     hyps = llm_h or built["hypotheses"]
+                    summary, hyps = normalize_explanation(summary, hyps, reply_language)
             except LLMUnavailable as exc:
                 llm_note = f"LLM not used: {exc}"
                 log.warning("task %s LLM fallback: %s", task_id, exc)
         if llm_note:
             built["limitations"].append(llm_note)
         if summary is None:
-            summary = report_service.fallback_summary(task_type, built)
+            summary = report_service.fallback_summary(task_type, built, reply_language)
 
         report = AnalysisReport(
             task_id=task_id, task_type=task_type, summary=summary, observed_facts=built["facts"],
@@ -180,6 +205,7 @@ class Controller:
             limitations=built["limitations"], risk=built["risk"], requires_engineer_review=True,
             generated_by=generated_by, model_name=self.llm.model if generated_by == "llm" else None,
             prompt_version=policies.PROMPT_VERSION, rules_version=built["rules_version"],
+            reply_language=reply_language,
         ).model_dump()
         with get_conn(self.s.db_path) as c, c:
             c.execute(
@@ -191,12 +217,13 @@ class Controller:
         return report
 
     @staticmethod
-    def _prompt(task_type: str, request_text: str, built: dict) -> str:
+    def _prompt(task_type: str, request_text: str, built: dict, reply_language: str = "en") -> str:
         alerts = [{"ref": a["alert_ref"], "rule": a["rule_id"], "severity": a["severity"], "detail": a["detail"],
                    "template_hypothesis": a["hypothesis"], "recommendation": a["recommendation"]} for a in built["alerts"][:6]]
         return (
             f"SKILL PROCEDURE:\n{load_skill(task_type)[:2500]}\n\n"
             f"TASK TYPE: {task_type}\nENGINEER REQUEST: {request_text[:500] or '(none)'}\n\n"
+            f"{language_instruction(reply_language)}\n\n"
             "OBSERVED FACTS (authoritative, computed by software):\n- " + "\n- ".join(built["facts"][:25]) + "\n\n"
             f"RULE ALERTS:\n{json.dumps(alerts, ensure_ascii=False)}\n\n"
             "ALLOWED EVIDENCE IDS: " + ", ".join(e["evidence_id"] for e in built["evidence"]) + "\n\n"

@@ -40,3 +40,4 @@ class AnalysisReport(BaseModel):
     model_name: str | None = None
     prompt_version: str = ""
     rules_version: str | None = None
+    reply_language: Literal["en", "zh-TW"] = "en"

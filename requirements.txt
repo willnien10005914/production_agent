@@ -5,4 +5,6 @@ pydantic>=2.6,<3.0
 httpx>=0.27,<1.0
 # PydanticAI talks to any OpenAI-compatible local endpoint (Ollama /v1, llama.cpp server)
 pydantic-ai-slim[openai]>=1.0,<2.0
+# Normalize Chinese skill narratives to Traditional (Taiwan) when mirroring zh-TW
+opencc-python-reimplemented>=0.1.7
 

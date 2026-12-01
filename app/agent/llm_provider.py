@@ -94,7 +94,8 @@ class LLMProvider:
             agent = Agent(self._model(), output_type=str, retries=1, system_prompt=(
                 "You answer general manufacturing-test questions. You have NO access to production data or "
                 "tools. If asked for production numbers, say you must run an analysis task instead. "
-                "Never suggest or issue production-control commands. Keep answers short."))
+                "Never suggest or issue production-control commands. Keep answers short. "
+                "Reply in the same language as the question; if Chinese, use Traditional Chinese (繁體中文)."))
             result = await asyncio.wait_for(agent.run(question), timeout=timeout)
             return result.output
         except asyncio.TimeoutError as exc:

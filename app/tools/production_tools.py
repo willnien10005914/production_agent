@@ -98,6 +98,18 @@ def get_rule_alerts(ctx: ToolContext, start: str, end: str, station_id: str | No
     return {"alerts": alerts, "risk": re_.risk_assessment(alerts), "rules_version": ctx.rules_cfg.get("version")}
 
 
+def inspect_temp_fct_logs(
+    ctx: ToolContext,
+    query: str | None = None,
+    temp_dir: str | None = None,
+    attachments: list | None = None,
+) -> dict:
+    """RAG retrieval over temp/ and/or chat-uploaded FCT JSON (step_identifier vs limits)."""
+    from app.tools.temp_fct_rag import inspect_temp_fct_logs as _inspect
+
+    return _inspect(ctx, query=query, temp_dir=temp_dir, attachments=attachments)
+
+
 # Allowlist registry. The controller only ever calls tools from here, and only those
 # permitted for the task type (see app/agent/policies.py).
 TOOLS: dict[str, Callable[..., dict]] = {
@@ -107,4 +119,5 @@ TOOLS: dict[str, Callable[..., dict]] = {
     "get_multiup_failures": get_multiup_failures,
     "get_fixture_history": get_fixture_history,
     "get_rule_alerts": get_rule_alerts,
+    "inspect_temp_fct_logs": inspect_temp_fct_logs,
 }

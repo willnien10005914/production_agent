@@ -12,6 +12,7 @@ except ImportError:  # pragma: no cover
     HAVE_PYDANTIC = False
 
 from app.agent import policies, router
+from app.agent.language import detect_reply_language, language_instruction
 from app.config import load_settings
 
 
@@ -28,6 +29,28 @@ class TestRouterAndPolicy(unittest.TestCase):
         }
         for text, want in cases.items():
             self.assertEqual(router.route(text), want, text)
+
+    def test_reply_language_detection(self):
+        from app.agent.language import normalize_explanation
+
+        self.assertEqual(detect_reply_language("請用繁體中文說明這份 FAIL"), "zh-TW")
+        self.assertEqual(detect_reply_language("analyze this FAIL log in traditional chinese"), "zh-TW")
+        self.assertEqual(detect_reply_language("reply in Traditional Chinese please"), "zh-TW")
+        self.assertEqual(detect_reply_language("zh-TW summary"), "zh-TW")
+        self.assertEqual(detect_reply_language("analyze this FAIL log"), "en")
+        self.assertIn("繁體中文", language_instruction("zh-TW"))
+        self.assertIn("English", language_instruction("en"))
+        summary, hyps = normalize_explanation(
+            "根据测试参数失败",
+            [{"statement": "未确认根因", "investigation_needed": ["检查治具"]}],
+            "zh-TW",
+        )
+        self.assertIn("根據", summary)
+        self.assertIn("測試", summary)
+        self.assertIn("參數", summary)
+        self.assertIn("失敗", summary)
+        self.assertIn("確認", hyps[0]["statement"])
+        self.assertIn("檢查", hyps[0]["investigation_needed"][0])
 
     def test_param_extraction(self):
         p = router.extract_params("panel PANEL-0031 on ICT-01 fixture FIX-001 last 8 hours")
@@ -103,6 +126,13 @@ class TestController(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(set(r["hypotheses"][0]["supporting_evidence"]) <= valid)
         self.assertTrue(any("did not exist" in x for x in r["limitations"]))
         self.assertIn("ALLOWED EVIDENCE IDS", self.last_prompt)
+
+    async def test_chinese_request_sets_zh_tw_output_language(self):
+        c = self.ctrl(self.fake("ok"))
+        r = (await c.run("log_analysis", "請分析這份 FAIL 日誌", {"hours": 12}))["report"]
+        self.assertEqual(r["reply_language"], "zh-TW")
+        self.assertIn("繁體中文", self.last_prompt)
+        self.assertIn("OUTPUT LANGUAGE", self.last_prompt)
 
     async def test_numbers_come_from_software_not_llm(self):
         c = self.ctrl(self.fake("down"))
