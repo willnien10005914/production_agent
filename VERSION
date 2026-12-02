@@ -1,0 +1,8 @@
+version=0.1
+package=production-agent-v0.1
+built_at_utc=2026-12-01T04:55:44Z
+built_on=Linux/aarch64
+includes_model=1
+includes_temp_logs=1
+includes_llama_server=0
+default_model=qwen2.5-1.5b-instruct-q4_k_m.gguf
