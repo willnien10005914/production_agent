@@ -1,0 +1,44 @@
+Production AI Agent — release v0.1
+Built: 2026-12-01T04:55:44Z UTC on Linux/aarch64
+
+Contents
+--------
+- Application source (FastAPI agent, skills, collector, patches)
+- Prebuilt Llama Chat UI under app/web/llama-chat/ (if present at pack time)
+- Local LLM GGUF: models/qwen2.5-1.5b-instruct-q4_k_m.gguf (included)
+- Sample FCT PASS/FAIL logs + TRD under temp/ (included)
+- llama-server binary (omitted — install on target)
+
+Quick start — Jetson Orin / Ubuntu x86_64
+-----------------------------------------
+1. unzip production-agent-v0.1.zip && cd production-agent-v0.1
+2. ./install.sh                 # creates .venv, .env, DB; downloads llama-server for THIS arch
+   # if model already in models/: no need for --pull-model
+3. ./run.sh llm                 # start llama-server :8080
+4. ./run.sh                     # UI http://<host>:8000/
+5. Optional sandbox from temp/: ./run.sh sandbox   (or omit SKIP_SANDBOX on start)
+
+Quick start — Windows (Ollama)
+------------------------------
+Jetson/Ubuntu keep using llama-server via ./run.sh llm.
+On Windows use Ollama (uses NVIDIA GPU when present, e.g. RTX 4090):
+
+1. Install Python >= 3.10 and Ollama from https://ollama.com
+2. python -m venv .venv
+3. .venv\Scripts\pip install -r requirements.txt
+4. copy .env.example to .env and set:
+     AGENT_API_KEY=...
+     LLM_BASE_URL=http://127.0.0.1:11434/v1
+     LLM_MODEL=qwen2.5:1.5b
+5. ollama pull qwen2.5:1.5b
+6. .\.venv\Scripts\python scripts\init_db.py
+7. .\run.ps1
+   UI: http://127.0.0.1:8000/  (agent synthesizes /props for Llama Chat under Ollama)
+
+Collector on Windows Fixture PC: see collector/ (stdlib only).
+
+Security
+--------
+- This archive must NOT contain .env / API keys / production DB.
+- Treat temp/ FCT logs as internal; do not publish publicly if they contain serials.
+

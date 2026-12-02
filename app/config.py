@@ -8,6 +8,35 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+def _load_dotenv(path: Path | None = None) -> None:
+    """Minimal .env loader for Windows (no python-dotenv dependency).
+
+    Existing process env wins; only fills missing keys. Skips blank/comment lines.
+    """
+    env_path = path or (PROJECT_ROOT / ".env")
+    if not env_path.is_file():
+        return
+    try:
+        text = env_path.read_text(encoding="utf-8")
+    except OSError:
+        return
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key = key.strip()
+        if not key or key in os.environ:
+            continue
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in {'"', "'"}:
+            val = val[1:-1]
+        os.environ[key] = val
+
+
+_load_dotenv()
+
+
 def _bool(v: str | None, default: bool) -> bool:
     if v is None:
         return default
