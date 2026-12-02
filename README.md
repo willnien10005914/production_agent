@@ -9,19 +9,50 @@
 
 ---
 
-## 1. 快速開始（Jetson Orin）
+## 1. Download / Run / Release
+
+Repo: [willnien10005914/production_agent](https://github.com/willnien10005914/production_agent)
+
+### Download
 
 ```bash
-unzip production-agent.zip && cd production-agent   # 或 git clone
-./install.sh --pull-model   # 建 .venv、裝套件、裝 llama-server、下載 Qwen2.5 GGUF、產生 .env、建 DB
-# (一次) 建置客製 Llama Chat UI（需 Node >= 20）：
-./scripts/build_llama_chat.sh
-./run.sh llm                # 啟動 llama-server（CUDA，:8080）
-./run.sh demo               # (可選) 載入「合成示範資料」，UI 會標示 DEMO
-./run.sh                    # 統一 UI → http://<jetson-ip>:8000/
+# A) Git clone (code only; model via install or release zip)
+git clone git@github.com:willnien10005914/production_agent.git
+cd production_agent
+
+# B) GitHub Release zip (code + GGUF model + temp/ FCT samples when published)
+#    https://github.com/willnien10005914/production_agent/releases
+curl -L -o production-agent-v0.1.zip \
+  https://github.com/willnien10005914/production_agent/releases/download/v0.1/production-agent-v0.1.zip
+unzip production-agent-v0.1.zip && cd production-agent-v0.1
 ```
 
-**統一 Web UI**：`:8000` 提供修改過的 **Llama Chat**（開源 Llama Chat / Svelte）。左側是對話；側欄底部 **Production dashboard** 會在右側打開工廠 Dashboard / Skills 面板（iframe）。舊版純 Dashboard 仍可用 `/legacy`。llama-server API 由 agent 同源代理（`/v1`、`/props`…）。
+Works on **Jetson Orin**, **x86 Ubuntu**, and **Windows**.
+- Jetson / Ubuntu: `llama-server` via `./run.sh llm` (see below).
+- Windows: **Ollama** (uses NVIDIA GPU when available, e.g. RTX 4090) via `.\run.ps1` — see section 2B and `RELEASE.txt`.
+
+### Install & run
+
+```bash
+./install.sh                 # .venv, deps, .env, DB, llama-server for this arch
+# If the zip already contains models/*.gguf, skip --pull-model.
+# Otherwise: ./install.sh --pull-model
+
+# Only needed if app/web/llama-chat/ is missing (release zip usually includes it):
+./scripts/build_llama_chat.sh
+
+./run.sh llm                 # llama-server on :8080
+./run.sh                     # agent + UI → http://<host-ip>:8000/
+# Optional:
+./run.sh demo                # synthetic DEMO data
+./run.sh sandbox             # seed XU6 sandbox from temp/ FCT + TRD
+./run.sh status              # health + LLM
+SKIP_SANDBOX=1 ./run.sh      # start without auto-seeding sandbox
+```
+
+繁體中文 UI 操作（API Key、Skills）：[`README.zh-TW.md`](README.zh-TW.md)
+
+**統一 Web UI**：`:8000` 提供修改過的 **Llama Chat**。左側對話；側欄 **Production dashboard / Skills / Tools**。舊版 Dashboard：`/legacy`。llama-server 由 agent 同源代理（`/v1`、`/props`…）。
 
 `install.sh` 選項：
 
@@ -35,10 +66,32 @@ unzip production-agent.zip && cd production-agent   # 或 git clone
 | `--python PATH` | 指定 Python（需 ≥ 3.10） |
 | `--skip-tests` | 略過安裝後自我測試 |
 
-`run.sh` 子命令：`start`（預設）、`llm`、`llm-stop`、`demo`、`status`、`test`、`initdb`、`collector`。
+`run.sh` 子命令：`start`（預設）、`llm`、`llm-stop`、`demo`、`sandbox`、`status`、`test`、`initdb`、`collector`。
 
-**Python 版本**：規格建議 3.11+。JetPack 6（Ubuntu 22.04）內建 3.10，本專案需要 **≥ 3.10**（FastAPI / Pydantic / PydanticAI 皆支援），安裝時**不會**更動系統 Python，全部裝在 `.venv`。若你要 3.11+，用 `./install.sh --python /path/to/python3.11`。
+### Release to GitHub
 
+Pack **code + model + temp/ test logs** (portable; llama-server is installed per-host):
+
+```bash
+./release.sh -v0.1                 # → dist/production-agent-v0.1.zip|.tar.gz + SHA256SUMS
+# ./release.sh -v0.1 --with-llama-server   # also pack THIS host's llama-server (not portable)
+# ./release.sh -v0.1 --no-model            # omit GGUF
+# ./release.sh -v0.1 --format zip
+
+git add release.sh README.md README.zh-TW.md .gitignore
+git commit -m "Add release.sh and document download/run/release."
+git push origin main
+
+# Publish GitHub Release + upload archives (needs gh auth)
+gh release create v0.1 \
+  dist/production-agent-v0.1.zip \
+  dist/production-agent-v0.1.tar.gz \
+  dist/SHA256SUMS-v0.1.txt \
+  --title "v0.1" \
+  --notes-file dist/production-agent-v0.1/RELEASE.txt
+```
+
+**Python 版本**：規格建議 3.11+。JetPack 6（Ubuntu 22.04）內建 3.10，本專案需要 **≥ 3.10**。安裝時**不會**更動系統 Python，全部裝在 `.venv`。若你要 3.11+，用 `./install.sh --python /path/to/python3.11`。
 ## 2. 本地 LLM 設定（任選其一，皆為 OpenAI 相容端點）
 
 LLM 只透過 `app/agent/llm_provider.py` 這一個 adapter 存取，換 runtime 只改 `.env`：
@@ -61,8 +114,8 @@ LLM 只透過 `app/agent/llm_provider.py` 這一個 adapter 存取，換 runtime
 
 - 預設模型是 **Qwen2.5-1.5B-Instruct Q4_K_M GGUF**（約 1.1GB），適合 Orin Nano 8GB。
 - `install.sh` 會把 CUDA 版 `llama-server` 裝到 `third_party/llama-server/current/`（Jetson / Ubuntu）。
-- **Windows**：用 Ollama（`.\run.ps1`）。有 NVIDIA GPU（例如 RTX 4090）時 Ollama 會走 GPU；agent 會為 Llama Chat 合成 `/props`，避免 Server unavailable。
-- 一次只載入一個模型、context 從 8K 起；`./run.sh status` / `.\run.ps1 status` 或畫面右上角可看 LLM 是否連得上。
+- **Windows**：用 Ollama（`.\run.ps1`）。有 NVIDIA GPU（例如 RTX 4090）時 Ollama 會走 GPU；agent 會為 Llama Chat 合成 `/props`，避免顯示 Server unavailable。
+- 一次只載入一個模型、context 從 8K 起；`./run.sh status` 或畫面右上角可看 LLM 是否連得上。
 - `LLM_OUTPUT_MODE=prompted`（預設）把 JSON schema 放進 prompt，**不依賴模型的 tool calling**，對小模型較穩；若你的模型 tool calling 可靠，可改 `tool`。
 - **LLM 掛掉時**：收資料、SQL 分析、規則引擎、Dashboard 全部照常，分析任務自動退回「確定性報告」（報告會標示 `generated_by: deterministic_fallback`）。
 - 沒有 GPU 的 Intel 筆電：同樣可用（`llama-server` CPU 版或 Ollama CPU）；本專案本身是純 CPU、約數十 MB RAM。
@@ -91,8 +144,7 @@ Fixture PC (collector, 純標準庫)          Jetson / Intel NB
 | `collector/windows_collector/` | Windows 收集器 + log parser 介面 |
 | `app/web/index.html` | 離線 Dashboard + 對話（無 CDN，純靜態） |
 
-任務類型：`log_analysis`、`multiup_analysis`、`fixture_diagnosis`、`yield_analysis`、`risk_assessment`、`daily_summary`。未知類型被拒絕；聊天若無法歸類則進入**無生產資料/無工具**的一般問答。
-
+任務類型：`log_analysis`、`multiup_analysis`、`fixture_diagnosis`、`yield_analysis`、`risk_assessment`、`daily_summary`、`manufacturing_sandbox`。未知類型被拒絕；聊天若無法歸類則進入**無生產資料/無工具**的一般問答。
 ### 指標定義（寫死在程式與 API 回應的 `definitions`）
 - **unit** = 時間窗內不同的 `serial_number`。
 - **Yield %** = 時間窗內「沒有任何 FAIL/ERROR 紀錄」的 unit ÷ unit 總數。
@@ -166,9 +218,12 @@ curl -s -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
 
 ## 9. 目錄
 ```
-install.sh  run.sh  .env.example  requirements.txt  pyproject.toml
+install.sh  run.sh  release.sh  .env.example  requirements.txt  pyproject.toml
 config/rules.json
-app/{main.py,config.py,schemas.py,agent/,api/,services/,tools/,database/,skills/,web/}
+app/{main.py,config.py,schemas.py,agent/,api/,services/,tools/,database/,skills/,sandbox/,web/}
 collector/{windows_collector/,collector_config.example.json,run_collector.bat}
-scripts/{init_db.py,demo_data.py}   tests/   deploy/systemd/   data/（執行後產生，不進版控）
+scripts/{init_db.py,demo_data.py,sandbox_xu6_simulate.py,build_llama_chat.sh}
+tests/   patches/llama-chat/   deploy/systemd/
+temp/（本機 FCT 樣本，版控忽略；會打進 release 包）  dist/（release 產物，版控忽略）
+data/（執行後產生，不進版控）
 ```

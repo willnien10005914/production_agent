@@ -2,7 +2,34 @@
 
 在 Jetson Orin 上以 **Llama Chat** 作為統一介面：左側對話（本機 Qwen2.5），右側顯示 **Skills / Tools / Dashboard**。
 
+完整技術說明、下載／執行／發佈指令：[`README.md`](README.md)  
+Repo：https://github.com/willnien10005914/production_agent
+
 ![Llama Chat + Skills 側欄](docs/screenshots/01-llama-chat-skills.png)
+
+---
+
+## 0. 下載、執行、發佈（摘要）
+
+```bash
+# 下載原始碼
+git clone git@github.com:willnien10005914/production_agent.git && cd production_agent
+
+# 或下載 GitHub Release（含模型與 temp/ 測試 log）
+# https://github.com/willnien10005914/production_agent/releases
+
+# 安裝並執行
+./install.sh          # 若 zip 已含 models/*.gguf 可不加 --pull-model
+./run.sh llm
+./run.sh              # http://<Jetson-IP>:8000/
+
+# 打包並上傳 Release
+./release.sh -v0.1
+git add -A && git commit -m "Release packaging" && git push origin main
+gh release create v0.1 dist/production-agent-v0.1.zip \
+  dist/production-agent-v0.1.tar.gz dist/SHA256SUMS-v0.1.txt \
+  --title "v0.1" --notes-file dist/production-agent-v0.1/RELEASE.txt
+```
 
 ---
 
@@ -21,7 +48,6 @@ cd ~/production-agent
 ./run.sh llm    # llama-server（:8080，本機）
 ./run.sh        # 統一 UI + API（:8000）
 ```
-
 ---
 
 ## 2. API Key（必填）
@@ -80,8 +106,6 @@ Llama Chat 對話搜尋仍可用：
 
 ## 4. 模型與 LLM
 
-### Jetson / Ubuntu（llama.cpp）
-
 | 項目 | 設定 |
 |------|------|
 | 介面 | `http://192.168.55.1:8000/`（客製 Llama Chat） |
@@ -104,6 +128,8 @@ ollama pull qwen2.5:1.5b
 ```
 
 開啟 `http://127.0.0.1:8000/`，貼上 API Key 後 Refresh。Agent 會為 Ollama 合成 `/props`，避免 Llama Chat 顯示 Server unavailable。
+
+
 
 ---
 
